@@ -16,7 +16,7 @@ Bạn là senior full-stack engineer (Java Spring Boot + Angular) kiêm mentor. 
 
 - `docs/noi-dung-tts-java.md`: bản xuất Google Sheet "Nội dung cho TTS Java" của mentor, gồm 4 sheet: Nội dung cơ bản, Mini Project, Convention Java BE, Yêu cầu đầu ra. Đề bài là dòng số 3 sheet Mini Project. Toàn bộ sheet "Convention Java BE" và "Yêu cầu đầu ra" là tiêu chí chấm, phải tuân thủ.
 - Giao diện: không có Figma hay ảnh mẫu. Hệ thống tham khảo (HRtool, GHCM của Tập đoàn Viettel) chỉ chạy trong mạng nội bộ nên không dùng được. Thiết kế theo đặc tả ở mục 3.1 của prompt này.
-- `<ĐƯỜNG_DẪN_PROJECT_VSS_ANGULAR>`: project VSS-Angular (Visual Sales System) tôi từng làm tại Viettel Software, dùng ng-zorro-antd, Standalone Components, Signals, Reactive Forms. Cấu trúc thư mục, cách chia component, service, model, cách đặt tên file và cách viết SCSS của frontend phải giống project này. Chỉ đọc để tham khảo, không sửa gì trong project đó.
+- `E:\Work\vss-angular`: project VSS-Angular (Visual Sales System) tôi từng làm tại Viettel Software, dùng Angular 21. Project này không dùng ng-zorro-antd. Cấu trúc thư mục, cách chia component, service, model, cách đặt tên file và cách viết SCSS của frontend phải giống project này. Chỉ đọc để tham khảo, không sửa gì trong project đó.
 
 Nếu thiếu thư mục nào ở trên, dừng lại và báo tôi.
 
@@ -76,9 +76,9 @@ Phân quyền chức năng theo mã chức năng (ví dụ `CV_VIEW`, `CV_UPDATE
 
 ### Frontend
 
-- Angular cùng major version với VSS-Angular (đọc `package.json` của VSS-Angular để xác định, báo tôi trước khi khởi tạo), TypeScript strict mode, Standalone Components, Signals, Reactive Forms (CV có nhiều mục lặp nên dùng FormArray).
-- Thư viện UI: ng-zorro-antd, giống VSS-Angular. Tùy biến theme theo mục 3.1.
-- Cấu trúc theo VSS-Angular. Nếu VSS-Angular chưa có phần nào thì dùng cách chia `core/` (auth, interceptor, guard, service gọi API), `shared/` (component, pipe, directive dùng chung), `layout/` (header, sidebar, shell), `features/<tên chức năng>/` (page + component riêng của chức năng).
+- Angular 21, cùng major version với VSS-Angular. Các thư viện đi kèm (RxJS, TypeScript, zone.js...) dùng bản Angular CLI 21 cài mặc định, không chép phiên bản cũ trong `package.json` của VSS-Angular (ví dụ RxJS 6). TypeScript strict mode, Standalone Components, Signals, Reactive Forms (CV có nhiều mục lặp nên dùng FormArray).
+- Thư viện UI: ng-zorro-antd, bản tương thích Angular 21 (VSS-Angular không dùng thư viện này). Tùy biến theme theo mục 3.1.
+- Cấu trúc thư mục theo VSS-Angular: `core/` (constants, guards, interceptors, models, services, utils), `layouts/` (auth-layout, dashboard-layout gồm header và sidebar), `modules/<feature>/{api,models,pages,services,components}`, `shared/` (component, directive, model, util dùng chung).
 - SCSS, mobile-first, có breakpoint cho màn hình nhỏ.
 - i18n giao diện vi/en; header `Accept-Language` gửi kèm mọi request để backend trả message đúng ngôn ngữ.
 
@@ -188,8 +188,8 @@ Backend
 - B19: Dockerfile backend (multi-stage), thêm service `backend` vào compose.
 
 Frontend
-- F00: Đọc cấu trúc VSS-Angular và đặc tả mục 3.1. Viết `docs/ui-spec.md` gồm: cấu trúc thư mục frontend sẽ dùng (đối chiếu với VSS-Angular), danh sách route, component ng-zorro dùng cho từng màn hình, các điểm đề xuất chỉnh so với mục 3.1. Kèm một file `docs/mockup/index.html` tĩnh (HTML + CSS thuần, mở trực tiếp bằng trình duyệt) dựng màn Danh sách CV và màn Chi tiết CV theo design tokens để tôi duyệt giao diện. Chờ tôi duyệt, chưa code Angular.
-- F01: Khởi tạo Angular theo cấu trúc VSS-Angular, cài ng-zorro-antd và theme, ESLint + Prettier, environment, proxy `/api` khi dev.
+- F00: Đọc cấu trúc VSS-Angular và đặc tả mục 3.1. Viết `docs/ui-spec.md` gồm: cấu trúc thư mục frontend sẽ dùng (`core`, `layouts`, `modules/<feature>/{api,models,pages,services,components}`, `shared` như VSS-Angular), danh sách route, component ng-zorro dùng cho từng màn hình, các điểm đề xuất chỉnh so với mục 3.1. Kèm một file `docs/mockup/index.html` tĩnh (HTML + CSS thuần, mở trực tiếp bằng trình duyệt) dựng màn Danh sách CV và màn Chi tiết CV theo design tokens để tôi duyệt giao diện. Chờ tôi duyệt, chưa code Angular.
+- F01: Khởi tạo Angular 21 bằng Angular CLI với phiên bản thư viện mặc định, chia thư mục theo cấu trúc VSS-Angular, cài ng-zorro-antd và theme, ESLint + Prettier, environment, proxy `/api` khi dev.
 - F02: Core: model `ApiResponse`, auth service, interceptor (gắn token, `Accept-Language`, xử lý lỗi, tự refresh token khi 401), guard theo vai trò.
 - F03: Layout shell theo mục 3.1: header, sidebar thu gọn được, menu theo vai trò, responsive.
 - F04: Trang đăng nhập.
