@@ -1,0 +1,657 @@
+// ERD hệ thống quản lý CV nhân sự. Dán toàn bộ file vào https://dbdiagram.io để xem.
+// Mã NV, KT tham chiếu docs/decisions.md. Enum lưu dạng varchar trong MariaDB.
+
+Project cv_management {
+  database_type: 'MariaDB'
+}
+
+Enum language_code {
+  vi
+  en
+  ja
+}
+
+Enum user_status {
+  ACTIVE
+  INACTIVE
+}
+
+Enum cv_update_status {
+  UPDATED
+  NOT_UPDATED
+  REQUEST_CANCELLED
+}
+
+Enum cv_version_status {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+}
+
+Enum cv_version_source {
+  HR_DIRECT
+  EMPLOYEE_DRAFT
+}
+
+Enum skill_level {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+Enum request_scope_type {
+  DEPARTMENT
+  PROJECT
+  USER_LIST
+}
+
+Enum update_request_status {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+Enum request_target_status {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+Enum approver_type {
+  DEPARTMENT_LEAD
+  ROLE_GROUP
+}
+
+Enum approval_task_status {
+  WAITING
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+Enum cv_section_type {
+  SUMMARY
+  SKILL
+  EXPERIENCE
+  PROJECT
+  EDUCATION
+  CERTIFICATE
+  LANGUAGE
+  ATTACHMENT
+}
+
+Enum notification_type {
+  UPDATE_REQUEST_CREATED
+  UPDATE_REQUEST_CANCELLED
+  DEADLINE_REMINDER
+  APPROVAL_REQUIRED
+  CV_APPROVED
+  CV_REJECTED
+}
+
+Enum email_status {
+  NOT_REQUIRED
+  PENDING
+  SENT
+  FAILED
+}
+
+// ---------- Tổ chức ----------
+
+Table departments {
+  id bigint [pk, increment]
+  code varchar(50) [not null, unique]
+  name varchar(255) [not null]
+  description varchar(500)
+  lead_user_id bigint [ref: > users.id, note: 'NV07: người duyệt cấp Tech Lead, null nếu chưa có']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+}
+
+Table positions {
+  id bigint [pk, increment]
+  code varchar(50) [not null, unique]
+  name varchar(255) [not null]
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+}
+
+Table projects {
+  id bigint [pk, increment]
+  code varchar(50) [not null, unique]
+  name varchar(255) [not null]
+  description varchar(500)
+  start_date date
+  end_date date
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  Note: 'NV07: chỉ dùng để chọn đối tượng gửi batch'
+}
+
+Table project_members {
+  id bigint [pk, increment]
+  project_id bigint [not null, ref: > projects.id]
+  user_id bigint [not null, ref: > users.id]
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (project_id, user_id) [unique]
+    user_id
+  }
+}
+
+// ---------- Tài khoản và phân quyền ----------
+
+Table users {
+  id bigint [pk, increment]
+  username varchar(100) [not null, unique]
+  password_hash varchar(100) [not null]
+  employee_code varchar(50) [not null, unique]
+  full_name varchar(255) [not null]
+  email varchar(255) [not null, unique]
+  phone_number varchar(20)
+  birthday date
+  address varchar(500)
+  department_id bigint [not null, ref: > departments.id]
+  position_id bigint [ref: > positions.id]
+  avatar_file_id bigint [ref: > stored_files.id]
+  preferred_language language_code [not null, default: 'vi', note: 'ngôn ngữ của email và thông báo']
+  status user_status [not null, default: 'ACTIVE']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    full_name
+    (department_id, status)
+  }
+}
+
+Table role_groups {
+  id bigint [pk, increment]
+  code varchar(50) [not null, unique, note: 'ADMIN, HR, TECH_LEAD, EMPLOYEE']
+  name varchar(255) [not null]
+  description varchar(500)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+}
+
+Table functions {
+  id bigint [pk, increment]
+  code varchar(100) [not null, unique, note: 'ví dụ CV_VIEW']
+  name varchar(255) [not null]
+  description varchar(500)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+}
+
+Table role_group_functions {
+  role_group_id bigint [not null, ref: > role_groups.id]
+  function_id bigint [not null, ref: > functions.id]
+
+  indexes {
+    (role_group_id, function_id) [pk]
+  }
+}
+
+Table user_role_groups {
+  user_id bigint [not null, ref: > users.id]
+  role_group_id bigint [not null, ref: > role_groups.id]
+
+  indexes {
+    (user_id, role_group_id) [pk]
+  }
+}
+
+Table refresh_tokens {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]
+  token_hash varchar(64) [not null, unique]
+  expires_at datetime [not null]
+  revoked_at datetime
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    user_id
+  }
+}
+
+// ---------- CV và phiên bản ----------
+
+Table cvs {
+  id bigint [pk, increment]
+  user_id bigint [not null, unique, ref: - users.id]
+  update_status cv_update_status [not null]
+  last_updated_at datetime [note: 'lần gần nhất có bản chính thức mới']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    update_status
+  }
+}
+
+Table cv_translations {
+  id bigint [pk, increment]
+  cv_id bigint [not null, ref: > cvs.id]
+  language_code language_code [not null]
+  current_version_id bigint [ref: > cv_versions.id, note: 'bản chính thức, null nếu CV rỗng']
+  open_version_id bigint [ref: > cv_versions.id, note: 'bản DRAFT hoặc PENDING_APPROVAL duy nhất']
+  last_version_no int [not null, default: 0]
+  row_version bigint [not null, default: 0, note: 'optimistic lock']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_id, language_code) [unique]
+  }
+
+  Note: 'KT01, KT02: một dòng cho mỗi ngôn ngữ của CV'
+}
+
+Table cv_versions {
+  id bigint [pk, increment]
+  cv_translation_id bigint [not null, ref: > cv_translations.id]
+  version_no int [note: 'KT05: null cho tới khi được duyệt']
+  status cv_version_status [not null]
+  source cv_version_source [not null]
+  base_version_id bigint [ref: > cv_versions.id, note: 'bản chính thức dùng để tạo nháp']
+  submission_no int [not null, default: 0, note: 'số lần đã nộp duyệt']
+  submitted_at datetime [note: 'lần nộp gần nhất, dùng cho NV03']
+  approved_at datetime
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_translation_id, version_no) [unique]
+    (cv_translation_id, status)
+  }
+}
+
+// ---------- Các mục của phiên bản ----------
+
+Table cv_summaries {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  headline varchar(255)
+  content text
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table cv_skills {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  name varchar(255) [not null]
+  level skill_level
+  years_of_experience decimal(4,1)
+  description varchar(1000)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table cv_experiences {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  company_name varchar(255) [not null]
+  job_title varchar(255) [not null]
+  start_date date [not null]
+  end_date date [note: 'null nếu đang làm']
+  description text
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table cv_projects {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  project_name varchar(255) [not null]
+  client_name varchar(255)
+  role varchar(255)
+  team_size int
+  technologies varchar(1000)
+  start_date date
+  end_date date
+  description text
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table cv_educations {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  school_name varchar(255) [not null]
+  major varchar(255)
+  degree varchar(255)
+  gpa decimal(4,2)
+  start_date date
+  end_date date
+  description varchar(1000)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table cv_certificates {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  name varchar(255) [not null]
+  issuer varchar(255)
+  issued_date date
+  expiry_date date
+  credential_url varchar(500)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table cv_languages {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  language_name varchar(100) [not null]
+  proficiency varchar(100)
+  certificate varchar(255)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table cv_attachments {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  section_key varchar(36) [not null, note: 'UUID, giữ nguyên qua các phiên bản và ngôn ngữ']
+  sort_order int [not null, default: 0]
+  file_id bigint [not null, ref: > stored_files.id]
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, section_key) [unique]
+  }
+}
+
+Table stored_files {
+  id bigint [pk, increment]
+  object_key varchar(500) [not null, unique, note: '<feature>/yyyy/MM/<uuid>-<tên file>']
+  file_name varchar(255) [not null]
+  content_type varchar(100) [not null]
+  size_bytes bigint [not null]
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  Note: 'KT06: metadata file trên MinIO'
+}
+
+// ---------- Yêu cầu cập nhật ----------
+
+Table update_requests {
+  id bigint [pk, increment]
+  title varchar(255) [not null]
+  note varchar(2000)
+  deadline date [not null]
+  scope_type request_scope_type [not null]
+  department_id bigint [ref: > departments.id, note: 'khi scope_type = DEPARTMENT']
+  project_id bigint [ref: > projects.id, note: 'khi scope_type = PROJECT']
+  position_id bigint [ref: > positions.id, note: 'lọc thêm theo chức danh, ví dụ Dev']
+  status update_request_status [not null, default: 'OPEN']
+  cancel_reason varchar(500)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (status, deadline)
+  }
+}
+
+Table update_request_targets {
+  id bigint [pk, increment]
+  update_request_id bigint [not null, ref: > update_requests.id]
+  cv_id bigint [not null, ref: > cvs.id]
+  status request_target_status [not null, default: 'PENDING']
+  completed_version_id bigint [ref: > cv_versions.id]
+  completed_at datetime
+  cancelled_at datetime
+  cancel_reason varchar(500)
+  last_reminded_on date [note: 'chống nhắc trùng trong ngày']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (update_request_id, cv_id) [unique]
+    (cv_id, status)
+  }
+
+  Note: 'Quá hạn tính từ deadline, không lưu thành trạng thái'
+}
+
+// ---------- Kiểm duyệt ----------
+
+Table approval_flows {
+  id bigint [pk, increment]
+  code varchar(50) [not null, unique]
+  name varchar(255) [not null]
+  is_active boolean [not null, default: false, note: 'chỉ một flow được bật']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+}
+
+Table approval_steps {
+  id bigint [pk, increment]
+  approval_flow_id bigint [not null, ref: > approval_flows.id]
+  step_order int [not null]
+  name varchar(255) [not null]
+  approver_type approver_type [not null]
+  role_group_id bigint [ref: > role_groups.id, note: 'bắt buộc khi approver_type = ROLE_GROUP']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (approval_flow_id, step_order)
+  }
+}
+
+Table approval_tasks {
+  id bigint [pk, increment]
+  cv_version_id bigint [not null, ref: > cv_versions.id]
+  submission_no int [not null]
+  step_order int [not null]
+  step_name varchar(255) [not null]
+  approver_type approver_type [not null]
+  status approval_task_status [not null]
+  assigned_user_id bigint [ref: > users.id, note: 'giao đích danh cho lead phòng ban']
+  assigned_role_group_id bigint [ref: > role_groups.id, note: 'giao cho nhóm, ví dụ HR']
+  is_fallback boolean [not null, default: false, note: 'đúng khi áp dụng NV08']
+  decided_by bigint [ref: > users.id]
+  decided_at datetime
+  reason varchar(2000) [note: 'bắt buộc khi REJECTED']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (cv_version_id, submission_no, step_order) [unique]
+    (status, assigned_user_id)
+    (status, assigned_role_group_id)
+  }
+
+  Note: 'KT03: bản sao bước duyệt tại lúc nộp, đồng thời là lịch sử duyệt'
+}
+
+Table review_comments {
+  id bigint [pk, increment]
+  approval_task_id bigint [not null, ref: > approval_tasks.id]
+  section_type cv_section_type [not null]
+  section_key varchar(36) [not null]
+  content varchar(2000) [not null]
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    approval_task_id
+  }
+}
+
+// ---------- Thông báo và nhật ký ----------
+
+Table notifications {
+  id bigint [pk, increment]
+  recipient_id bigint [not null, ref: > users.id]
+  type notification_type [not null]
+  title varchar(255) [not null]
+  content varchar(2000) [not null]
+  reference_type varchar(50) [note: 'loại đối tượng để mở đúng màn hình']
+  reference_id bigint
+  read_at datetime
+  email_status email_status [not null, default: 'PENDING']
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (recipient_id, read_at, created_date)
+  }
+}
+
+Table audit_logs {
+  id bigint [pk, increment]
+  actor_id bigint [ref: > users.id, note: 'null khi là job hệ thống']
+  action varchar(100) [not null]
+  entity_type varchar(100) [not null]
+  entity_id bigint
+  detail text
+  ip_address varchar(45)
+  created_date datetime [not null]
+  created_by bigint
+  updated_date datetime
+  updated_by bigint
+  is_deleted boolean [not null, default: false]
+
+  indexes {
+    (entity_type, entity_id)
+    (actor_id, created_date)
+  }
+
+  Note: 'Chỉ thêm, không sửa'
+}
